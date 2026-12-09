@@ -1,0 +1,11 @@
+{
+  "ssh_host": "proxy-vps",
+  "ssh_sudo": true,
+  "proxy_port": 7897,
+  "controller_socket": "",
+  "controller_port": 9090,
+  "controller_secret": "",
+  "node": "example-vless-reality",
+  "probe_url": "https://ai.example.invalid/health",
+  "expected_status": 200
+}

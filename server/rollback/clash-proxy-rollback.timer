@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for an expired Clash proxy deployment
+
+[Timer]
+OnBootSec=10s
+OnUnitInactiveSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

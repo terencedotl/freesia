@@ -99,6 +99,7 @@ Typical personal computer workflow:
 
 When deciding what to do, first determine the endpoint:
 
+- Before executing an authorized change on the live VPS, use the [VPS rollback skill](.agents/skills/vps-rollback/SKILL.md).
 - If the task is about installing Xray, changing the REALITY port, opening firewall ports, configuring Caddy, rotating REALITY credentials, or publishing the subscription URL on the server, it is a VPS-side task.
 - If the task is about Clash Verge profiles, routing rules, local proxy wrappers, importing subscriptions, or validating a generated Clash YAML on the personal computer, it is a personal-computer-side task.
 - VPS changes may update server-managed subscription rules and provider nodes, but must not edit `client/user-config/`. Personal rules are prepended locally and take precedence.

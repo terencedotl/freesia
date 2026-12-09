@@ -1,0 +1,6 @@
+[Unit]
+Description=Restore an expired Clash proxy deployment
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/clash-proxy-rollback check

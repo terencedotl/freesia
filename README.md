@@ -208,6 +208,8 @@ This checks both subscription formats and their display name, confirms the provi
 
 ## Updating
 
+For changes on an existing VPS, use the [guarded deployment procedure](docs/vps-rollback.md) to recover registered files and services if the workstation loses its proxy path.
+
 After changing repository code or `server/config/setup.conf`, rerun the matching VPS installer:
 
 ```bash
