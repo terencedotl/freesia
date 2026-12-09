@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import shutil
 import stat
@@ -23,6 +24,11 @@ UNIT_DIR = Path('/etc/systemd/system')
 TIMER = f'{UNIT_NAME}.timer'
 SERVICE = f'{UNIT_NAME}.service'
 SNAPSHOT = 'snapshot'
+XRAY_CONFIG = Path('/usr/local/etc/xray/config.json')
+XRAY_BINARY = Path('/usr/local/bin/xray')
+SUBSCRIPTION_DIR = Path('/var/lib/clash-sub')
+SCOPES = ('xray-routing', 'subscription-rules')
+SYSTEMCTL_TIMEOUT = 15
 TERMINAL = {'confirmed', 'rolled-back'}
 LIVE = {'ready', 'verified'}
 
@@ -40,7 +46,7 @@ def systemctl(*arguments):
     Returns:
         The completed subprocess.
     """
-    return subprocess.run(['systemctl', *arguments], capture_output=True, text=True)
+    return subprocess.run(['systemctl', *arguments], capture_output=True, text=True, timeout=SYSTEMCTL_TIMEOUT)
 
 
 def boot_id():
@@ -75,8 +81,15 @@ def locked_state():
     """
     with (STATE_DIR / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        path = STATE_DIR / 'state.json'
-        yield json.loads(path.read_text()) if path.exists() else None
+        yield read_state()
+
+
+def read_state():
+    """Read the last atomic state without waiting for a service job."""
+    try:
+        return json.loads((STATE_DIR / 'state.json').read_text())
+    except FileNotFoundError:
+        return None
 
 
 def save(state):
@@ -91,6 +104,18 @@ def save(state):
         os.fsync(output.fileno())
     (STATE_DIR / 'state.tmp').replace(STATE_DIR / 'state.json')
     sync_directory(STATE_DIR)
+
+
+def validate_parents(path):
+    """Require real parent directories writable only by root.
+
+    Args:
+        path: Entry whose ancestors must be protected.
+    """
+    for parent in reversed(path.parents):
+        info = parent.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise RollbackError('Restore targets require real, root-owned parent directories.')
 
 
 def validate_path(path):
@@ -108,10 +133,7 @@ def validate_path(path):
         item == path or item in path.parents for item in protected
     ):
         raise RollbackError('Restore targets must be absolute files outside the rollback installation.')
-    for parent in reversed(path.parents):
-        info = parent.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-            raise RollbackError('Restore targets require real, root-owned parent directories.')
+    validate_parents(path)
     try:
         mode = path.lstat().st_mode
     except FileNotFoundError:
@@ -134,6 +156,73 @@ def copy_file(source, target):
             os.fsync(handle.fileno())
 
 
+def validate_subscription_dir():
+    """Check the dedicated service-owned directory before handling private files."""
+    validate_parents(SUBSCRIPTION_DIR)
+    info = SUBSCRIPTION_DIR.lstat()
+    try:
+        account = pwd.getpwnam('clashsub')
+    except KeyError:
+        raise RollbackError('The installed subscription service account is missing.') from None
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != account.pw_uid or info.st_mode & 0o027:
+        raise RollbackError('The subscription directory must use the installer ownership and permissions.')
+
+
+def subscription_file():
+    """Find the existing Clash subscription without passing its name to a command."""
+    validate_subscription_dir()
+    candidates = []
+    for provider in SUBSCRIPTION_DIR.glob('*-provider.yaml'):
+        token = provider.name[:-len('-provider.yaml')]
+        if re.fullmatch(r'[A-Za-z0-9._-]+', token):
+            full = SUBSCRIPTION_DIR / f'{token}.yaml'
+            if provider.is_file() and not provider.is_symlink() and full.is_file():
+                candidates.append(full)
+    if len(candidates) != 1:
+        raise RollbackError('Expected one installed Clash subscription and its provider file.')
+    return candidates[0]
+
+
+def private_file(path):
+    """Open an existing private regular file without following a final symlink.
+
+    Args:
+        path: Private file to open.
+
+    Returns:
+        An opened binary file. The caller closes it.
+    """
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    handle = os.fdopen(os.open(path, flags), 'rb')
+    info = os.fstat(handle.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o7037:
+        handle.close()
+        raise RollbackError('An installed configuration must be a private regular file.')
+    return handle
+
+
+def write_private(source, destination, contents=None):
+    """Write private data with the original metadata without using paths as subprocess arguments.
+
+    Args:
+        source: Original regular file whose metadata must be preserved.
+        destination: New temporary file to write.
+        contents: Optional bytes to publish instead of copying the original.
+    """
+    with private_file(source) as original, destination.open('xb') as output:
+        if contents is None:
+            shutil.copyfileobj(original, output)
+        else:
+            output.write(contents)
+        output.flush()
+        info = os.fstat(original.fileno())
+        os.fchown(output.fileno(), info.st_uid, info.st_gid)
+        descriptor_path = Path('/proc/self/fd') / str(original.fileno())
+        shutil.copystat(descriptor_path if descriptor_path.exists() else source, destination)
+        os.fchmod(output.fileno(), stat.S_IMODE(info.st_mode))
+        os.fsync(output.fileno())
+
+
 def arm(args, previous):
     """Capture the declared pre-change files and start the confirmation window.
 
@@ -146,7 +235,14 @@ def arm(args, previous):
     for check in ('is-enabled', 'is-active'):
         if systemctl(check, '--quiet', TIMER).returncode:
             raise RollbackError('The VPS rollback timer must be enabled and active before arming.')
-    services = list(dict.fromkeys(args.service))
+    scope = getattr(args, 'scope', None)
+    if scope == 'xray-routing':
+        paths, services = [XRAY_CONFIG], ['xray.service']
+    elif scope == 'subscription-rules':
+        paths, services = [subscription_file()], []
+    else:
+        paths = list(dict.fromkeys(args.file))
+        services = list(dict.fromkeys(args.service))
     for service in services:
         if not re.fullmatch(r'[A-Za-z0-9_.@-]+\.service', service) or service.startswith(('-', UNIT_NAME)):
             raise RollbackError('Specify an application systemd service by its full unit name.')
@@ -159,13 +255,22 @@ def arm(args, previous):
         shutil.rmtree(snapshot)
     snapshot.mkdir(mode=0o700)
     files = []
-    for index, path in enumerate(dict.fromkeys(args.file)):
-        present = validate_path(path)
-        if present:
-            copy_file(path, snapshot / str(index))
+    for index, path in enumerate(paths):
+        present = True
+        if scope == 'subscription-rules':
+            write_private(path, snapshot / str(index))
+        elif validate_path(path):
+            if scope == 'xray-routing':
+                write_private(path, snapshot / str(index))
+            else:
+                copy_file(path, snapshot / str(index))
+        elif scope:
+            raise RollbackError('The supported deployment scope requires an existing configuration.')
+        else:
+            present = False
         files.append({'path': str(path), 'present': present})
     sync_directory(snapshot)
-    save({'id': identifier, 'phase': 'armed', 'files': files, 'services': services,
+    save({'id': identifier, 'phase': 'armed', 'scope': scope, 'files': files, 'services': services,
           'boot': boot_id(), 'window': args.seconds, 'deadline': now() + args.seconds})
     print(identifier)
 
@@ -194,32 +299,119 @@ def restore(state):
     Args:
         state: Expired deployment with its original file and service state.
     """
-    state['phase'] = 'restoring'
-    save(state)
-    unit = apply_unit(state['id'])
-    load_state = systemctl('show', '--property=LoadState', '--value', unit)
-    if load_state.stdout.strip() != 'not-found':
-        systemctl('stop', unit).check_returncode()
-    snapshot = STATE_DIR / SNAPSHOT
-    for index, record in enumerate(state['files']):
-        path = Path(record['path'])
-        validate_path(path)
-        if not record['present']:
-            path.unlink(missing_ok=True)
-        else:
-            with tempfile.TemporaryDirectory(dir=path.parent) as temporary:
-                replacement = Path(temporary) / 'restore'
-                copy_file(snapshot / str(index), replacement)
-                replacement.replace(path)
-        sync_directory(path.parent)
-    if state['services']:
-        systemctl('daemon-reload').check_returncode()
-        for service in state['services']:
+    if state['phase'] != 'restoring':
+        state['phase'] = 'restoring'
+        save(state)
+    if 'pending_files' not in state:
+        unit = apply_unit(state['id'])
+        load_state = systemctl('show', '--property=LoadState', '--value', unit)
+        if load_state.stdout.strip() != 'not-found':
+            systemctl('stop', unit).check_returncode()
+        state['pending_files'] = list(range(len(state['files'])))
+        save(state)
+    for index in list(state['pending_files']):
+        try:
+            restore_file(state, index)
+        except (OSError, RollbackError, subprocess.SubprocessError):
+            continue
+        state['pending_files'].remove(index)
+        save(state)
+    if state['pending_files']:
+        raise RollbackError('Some files could not be restored. Recovery will retry.')
+
+    current_boot = boot_id()
+    if state.get('restart_boot') != current_boot:
+        if state['services']:
+            systemctl('daemon-reload').check_returncode()
+        state.update(restart_boot=current_boot, pending_services=list(state['services']))
+        save(state)
+    for service in list(state['pending_services']):
+        try:
             systemctl('restart', service).check_returncode()
             systemctl('is-active', '--quiet', service).check_returncode()
+        except (OSError, subprocess.SubprocessError):
+            continue
+        state['pending_services'].remove(service)
+        save(state)
+    if state['pending_services']:
+        raise RollbackError('Some services could not be restarted. Recovery will retry.')
     state['phase'] = 'rolled-back'
     save(state)
     print('Deployment rolled back.', flush=True)
+
+
+def restore_file(state, index):
+    """Restore one snapshot entry without exposing private paths.
+
+    Args:
+        state: Deployment with the original files.
+        index: Snapshot index to restore.
+    """
+    record = state['files'][index]
+    path = Path(record['path'])
+    subscription = state.get('scope') == 'subscription-rules'
+    if subscription:
+        validate_subscription_dir()
+    else:
+        validate_path(path)
+    if not record['present']:
+        path.unlink(missing_ok=True)
+    else:
+        with tempfile.TemporaryDirectory(dir=path.parent) as temporary:
+            replacement = Path(temporary) / 'restore'
+            original = STATE_DIR / SNAPSHOT / str(index)
+            if subscription:
+                write_private(original, replacement)
+            else:
+                copy_file(original, replacement)
+            replacement.replace(path)
+    sync_directory(path.parent)
+
+
+def publish_scope(state, command):
+    """Render and publish only the configuration section registered by the scope.
+
+    Args:
+        state: Armed deployment with the existing file to preserve.
+        command: Repository renderer for the selected scope.
+    """
+    path = Path(state['files'][0]['path'])
+    scope = state['scope']
+    rendered = subprocess.run(command, capture_output=True, check=True, timeout=SYSTEMCTL_TIMEOUT).stdout
+    if scope == 'subscription-rules':
+        validate_subscription_dir()
+    with private_file(path) as original:
+        current = original.read()
+    if scope == 'xray-routing':
+        original_config = json.loads(current)
+        new_config = json.loads(rendered)
+        for section in ('outbounds', 'routing'):
+            original_config[section] = new_config[section]
+        contents = (json.dumps(original_config, indent=2) + '\n').encode()
+    else:
+        header, marker, rules = current.partition(b'\nrules:\n')
+        if (not marker or b'\nproxies:\n' not in header or b'\nproxy-groups:\n' not in header
+                or any(line and not line.startswith((b'  - ', b'#')) for line in rules.splitlines())):
+            raise RollbackError('The installed subscription needs a final generated rules section.')
+        bypass_lines = [line for line in rules.splitlines() if re.fullmatch(
+            rb'  - IP-CIDR6?,[^,]+/(?:32|128),DIRECT,no-resolve', line
+        )]
+        if (not bypass_lines or not rendered.endswith(b'  - MATCH,PROXY\n')
+                or any(not line.startswith(b'  - ') for line in rendered.splitlines())):
+            raise RollbackError('The rendered rules are empty or invalid.')
+        contents = header + marker + b'\n'.join(bypass_lines) + b'\n' + rendered
+
+    with tempfile.TemporaryDirectory(dir=path.parent) as temporary:
+        candidate = Path(temporary) / ('candidate.json' if scope == 'xray-routing' else 'candidate.yaml')
+        write_private(path, candidate, contents)
+        if scope == 'xray-routing':
+            subprocess.run([str(XRAY_BINARY), 'run', '-test', '-config', str(candidate)],
+                           capture_output=True, check=True, timeout=SYSTEMCTL_TIMEOUT)
+        candidate.replace(path)
+    sync_directory(path.parent)
+    if scope == 'xray-routing':
+        systemctl('restart', 'xray.service').check_returncode()
+        systemctl('is-active', '--quiet', 'xray.service').check_returncode()
 
 
 def run_apply(args):
@@ -238,8 +430,12 @@ def run_apply(args):
         state['phase'] = 'applying'
         save(state)
     try:
-        result = subprocess.run(args.command, check=False).returncode
-    except OSError:
+        if state.get('scope'):
+            publish_scope(state, args.command)
+            result = 0
+        else:
+            result = subprocess.run(args.command, check=False).returncode
+    except (OSError, ValueError, TypeError, KeyError, RollbackError, subprocess.SubprocessError):
         result = 1
     with locked_state() as state:
         if result or expired(state):
@@ -281,6 +477,13 @@ def dispatch(args):
     if args.action == 'run-apply':
         run_apply(args)
         return
+    if args.action == 'status':
+        if not args.id:
+            systemctl('is-enabled', '--quiet', TIMER).check_returncode()
+            systemctl('is-active', '--quiet', TIMER).check_returncode()
+        state = read_state()
+        print(state['phase'] if state and (not args.id or state['id'] == args.id) else 'idle')
+        return
 
     with locked_state() as state:
         if args.action == 'install':
@@ -297,12 +500,6 @@ def dispatch(args):
                 if snapshot.exists():
                     shutil.rmtree(snapshot)
             return
-        if args.action == 'status':
-            if not args.id:
-                systemctl('is-enabled', '--quiet', TIMER).check_returncode()
-                systemctl('is-active', '--quiet', TIMER).check_returncode()
-            print(state['phase'] if state and (not args.id or state['id'] == args.id) else 'idle')
-            return
         if not state or state['id'] != args.id or expired(state):
             raise RollbackError('The deployment ID is no longer eligible for this operation.')
         if args.action == 'renew' and state['phase'] in LIVE:
@@ -317,6 +514,16 @@ def dispatch(args):
             return
         if args.action != 'apply' or state['phase'] != 'armed':
             raise RollbackError('The deployment is in the wrong phase for this operation.')
+        scope = state.get('scope')
+        if scope:
+            if args.command:
+                raise RollbackError('A predefined scope already selects the deployment command.')
+            renderer = Path.cwd() / 'server/rollback/render.sh'
+            if not renderer.is_file():
+                raise RollbackError('Run this deployment from the repository root.')
+            args.command = ['/bin/bash', str(renderer), scope]
+        elif not args.command:
+            raise RollbackError('A custom deployment needs an absolute command path.')
 
     command = [argument.replace('$', '$$') for argument in args.command]
     subprocess.run(['systemd-run', '--quiet', '--wait', '--collect', '--service-type=exec',
@@ -341,7 +548,9 @@ def main():
     for action in ('install', 'check'):
         commands.add_parser(action)
     arm_command = commands.add_parser('arm')
-    arm_command.add_argument('--file', type=Path, action='append', required=True)
+    targets = arm_command.add_mutually_exclusive_group(required=True)
+    targets.add_argument('--file', type=Path, action='append')
+    targets.add_argument('--scope', choices=SCOPES)
     arm_command.add_argument('--service', action='append', default=[])
     arm_command.add_argument('--seconds', type=int, default=300)
     for action in ('apply', 'run-apply', 'renew', 'confirm', 'status'):
@@ -352,8 +561,11 @@ def main():
     args = parser.parse_args()
     if hasattr(args, 'id') and args.id and not re.fullmatch(r'[a-f0-9]{32}', args.id):
         parser.error('Invalid deployment ID.')
-    if args.action in ('apply', 'run-apply') and (not args.command or not Path(args.command[0]).is_absolute()):
+    if ((args.action == 'run-apply' and not args.command)
+            or (getattr(args, 'command', None) and not Path(args.command[0]).is_absolute())):
         parser.error('Pass an absolute command path after the deployment ID.')
+    if args.action == 'arm' and args.scope and args.service:
+        parser.error('A predefined scope already selects its services.')
     if args.action == 'arm' and not 60 <= args.seconds <= 3600:
         parser.error('The rollback window must be between 60 and 3600 seconds.')
     if os.geteuid() != 0:

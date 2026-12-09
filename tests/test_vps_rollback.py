@@ -4,6 +4,8 @@ import argparse
 from contextlib import redirect_stdout
 import importlib.util
 import io
+import ipaddress
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -54,6 +56,7 @@ class RecoveryTests(unittest.TestCase):
         self.boot = 'first-boot'
         self.systemd_calls = []
         self.fail_restart = False
+        self.timeout_service = None
         for name, value in {
             'STATE_DIR': self.state_dir,
             'now': lambda: self.clock,
@@ -75,6 +78,11 @@ class RecoveryTests(unittest.TestCase):
             Simulated subprocess result.
         """
         self.systemd_calls.append(arguments)
+        if arguments[0] == 'restart' and arguments[1] == self.timeout_service:
+            with patch.object(server, 'locked_state', side_effect=AssertionError('Status acquired the lock')):
+                state = server.read_state()
+                self.assertEqual(self.run_command('status', id=state['id']), 'restoring')
+            raise subprocess.TimeoutExpired(arguments, server.SYSTEMCTL_TIMEOUT)
         stdout = str(os.getpid()) if '--property=MainPID' in arguments else ''
         code = int(arguments[0] == 'restart' and self.fail_restart)
         return subprocess.CompletedProcess(arguments, code, stdout)
@@ -120,7 +128,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.config.read_text().strip(), 'changed')
         self.clock = 190
         self.fail_restart = True
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaises(server.RollbackError):
             self.run_command('check')
         self.assertEqual(self.run_command('status', id=identifier), 'restoring')
         self.fail_restart = False
@@ -162,27 +170,105 @@ class RecoveryTests(unittest.TestCase):
         with patch.object(server.subprocess, 'run'), self.assertRaises(server.RollbackError):
             self.run_command('apply', id=identifier, command=['/bin/true'])
 
+    def test_service_timeout_leaves_only_failed_service_pending(self):
+        """Keep status available and continue independent restarts after a timeout."""
+        other = 'other.service'
+        identifier = self.run_command('arm', file=[self.config], service=[self.service, other], seconds=60)
+        self.timeout_service = self.service
+        self.clock = 160
+        with self.assertRaises(server.RollbackError):
+            self.run_command('check')
+        self.assertEqual(server.read_state()['pending_services'], [self.service])
+        self.timeout_service = None
+        self.run_command('check')
+        self.assertEqual(self.run_command('status', id=identifier), 'rolled-back')
+        self.assertEqual(self.systemd_calls.count(('restart', other)), 1)
+
+    def test_xray_scope_updates_routing_without_touching_other_sections(self):
+        """Merge only routing and outbounds before restart and restore the original at expiry."""
+        installed = {'inbounds': [{'port': 443}], 'routing': {'rules': ['before']}, 'log': {'loglevel': 'warning'}}
+        rendered = {'inbounds': [{'port': 8443}], 'routing': {'rules': ['after']}, 'outbounds': []}
+        self.config.write_text(json.dumps(installed))
+        with patch.object(server, 'XRAY_CONFIG', self.config), patch.object(server, 'XRAY_BINARY', Path('/usr/bin/true')):
+            identifier = self.run_command('arm', scope='xray-routing', seconds=60)
+            self.run_command('run-apply', id=identifier, command=['/usr/bin/printf', '%s', json.dumps(rendered)])
+            self.assertEqual(json.loads(self.config.read_text()), dict(installed, routing=rendered['routing'], outbounds=[]))
+            self.clock = 160
+            self.run_command('check')
+            self.assertEqual(json.loads(self.config.read_text()), installed)
+
+    def test_subscription_scope_preserves_nodes_bypass_and_provider_on_apply_and_restore(self):
+        """Publish just generated rules while keeping all token-bearing paths out of subprocesses."""
+        directory = self.state_dir.parent / 'subscription'
+        directory.mkdir(mode=0o750)
+        full = directory / 'fixture-token.yaml'
+        provider = directory / 'fixture-token-provider.yaml'
+        header = b'mode: rule\nproxies:\n  - name: Test\nproxy-groups:\n  - name: PROXY\nrules:\n'
+        bypass = b'  - IP-CIDR,192.0.2.1/32,DIRECT,no-resolve\n'
+        original = header + bypass + b'  - MATCH,DIRECT\n'
+        rules = b'  - DOMAIN,example.invalid,DIRECT\n  - MATCH,PROXY\n'
+        full.write_bytes(original)
+        full.chmod(0o640)
+        provider.write_bytes(b'unchanged')
+
+        with patch.object(server, 'SUBSCRIPTION_DIR', directory), patch.object(server, 'validate_parents'), \
+                patch.object(server.pwd, 'getpwnam', return_value=argparse.Namespace(pw_uid=os.getuid())), \
+                patch.object(server.subprocess, 'run', wraps=subprocess.run) as calls:
+            identifier = self.run_command('arm', scope='subscription-rules', seconds=60)
+            self.run_command('run-apply', id=identifier, command=['/usr/bin/printf', '%s', rules.decode()])
+            self.assertEqual(full.read_bytes(), header + bypass + rules)
+            self.clock = 160
+            full.unlink()
+            self.run_command('check')
+            self.assertEqual(full.read_bytes(), original)
+            self.assertEqual(full.stat().st_mode & 0o777, 0o640)
+            self.assertEqual(provider.read_bytes(), b'unchanged')
+            self.assertNotIn('fixture-token', repr(calls.call_args_list))
+
 
 class WorkstationTests(unittest.TestCase):
     """Check how a connection record affects a deployment renewal."""
 
+    def test_existing_config_supports_status_but_needs_egress_for_renewal(self):
+        """Keep the operational status command usable before a private config is upgraded."""
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory) / 'rollback.json'
+            fixture.write_text(json.dumps({'ssh_host': 'fixture', 'node': 'fixture-node', 'proxy_port': 7897,
+                                          'controller_port': 9090, 'probe_url': 'https://ai.example.invalid/health',
+                                          'expected_status': 200}))
+            fixture.chmod(0o600)
+            self.assertEqual(client.read_config(fixture, require_probe=False)['ssh_host'], 'fixture')
+            with self.assertRaisesRegex(client.ProbeError, 'egress_probe_url'):
+                client.read_config(fixture)
+
     def test_renewal_follows_only_the_matched_node(self):
         """Reject direct and fallback routes and require the probe's own connection."""
         config = {'node': 'fixture-node', 'proxy_port': 7897, 'probe_url': 'https://ai.example.invalid/health',
-                  'expected_status': 200}
+                  'expected_status': 200, 'egress_probe_url': 'https://ip.example.invalid/',
+                  'expected_egress_ips': {ipaddress.ip_address('192.0.2.1')}}
         identifier = '0' * 32
-        for chain, source_port, allowed in (
-            (['DIRECT'], '52123', False), (['other-node', 'fixture-node'], '52123', False),
-            (['fixture-node'], '52124', False), (['fixture-node', 'PROXY'], '52123', True),
+        for chain, source_port, provider, observed, allowed in (
+            (['DIRECT'], '52123', 'intended', b'192.0.2.1', False),
+            (['other-node', 'fixture-node'], '52123', 'intended', b'192.0.2.1', False),
+            (['fixture-node'], '52124', 'intended', b'192.0.2.1', False),
+            (['fixture-node'], '52123', 'other', b'192.0.2.1', False),
+            (['fixture-node'], '52123', 'intended', b'198.51.100.2', False),
+            (['fixture-node', 'PROXY'], '52123', 'intended', b'192.0.2.1', True),
         ):
-            with self.subTest(chain=chain, source_port=source_port):
-                record = {'metadata': {'sourcePort': source_port, 'host': 'ai.example.invalid'}, 'chains': chain}
+            with self.subTest(chain=chain, source_port=source_port, provider=provider, observed=observed):
+                records = [
+                    {'metadata': {'sourcePort': source_port, 'host': 'ai.example.invalid'},
+                     'chains': chain, 'providerChains': ['intended']},
+                    {'metadata': {'sourcePort': source_port, 'host': 'ip.example.invalid'},
+                     'chains': chain, 'providerChains': [provider]},
+                ]
                 phases = ['ready', 'verified', 'confirmed'] if allowed else ['ready', 'rolled-back']
                 with patch.object(client, 'remote', side_effect=phases) as remote, \
-                        patch.object(client, 'connections', return_value=[record]), \
+                        patch.object(client, 'connections', return_value=records), \
                         patch.object(client.time, 'sleep'), \
                         patch.object(client.http.client, 'HTTPSConnection') as https, redirect_stdout(io.StringIO()):
                     https.return_value.sock.getsockname.return_value = ('127.0.0.1', 52123)
                     https.return_value.getresponse.return_value.status = 200
+                    https.return_value.getresponse.return_value.read.return_value = observed
                     self.assertEqual(client.watch(config, identifier), 0 if allowed else 1)
                     self.assertEqual(any(call.args[1] == 'renew' for call in remote.call_args_list), allowed)

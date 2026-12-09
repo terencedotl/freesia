@@ -7,5 +7,7 @@
   "controller_secret": "",
   "node": "example-vless-reality",
   "probe_url": "https://ai.example.invalid/health",
+  "egress_probe_url": "https://api64.ipify.org/",
+  "expected_egress_ips": [],
   "expected_status": 200
 }

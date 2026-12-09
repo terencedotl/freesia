@@ -3,6 +3,7 @@
 
 import argparse
 import http.client
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ REMOTE_COMMAND = '/usr/local/sbin/clash-proxy-rollback'
 LOOPBACK = '127.0.0.1'
 INTERVAL = 30
 TIMEOUT = 5
+MAX_EGRESS_RESPONSE = 64
 TERMINAL = {'confirmed', 'rolled-back', 'idle'}
 LIVE = {'ready', 'verified'}
 PHASES = TERMINAL | LIVE | {'armed', 'applying', 'restoring'}
@@ -28,11 +30,12 @@ class ProbeError(Exception):
     """Report a health check failure without printing machine-specific values."""
 
 
-def read_config(path):
+def read_config(path, *, require_probe=True):
     """Validate private data before using it for local probes and remote commands.
 
     Args:
         path: JSON configuration path.
+        require_probe: Whether the command needs the workstation probe settings.
 
     Returns:
         Parsed private settings.
@@ -47,6 +50,8 @@ def read_config(path):
         raise ProbeError('Specify a host alias from the local SSH config.')
     if type(config.get('ssh_sudo', True)) is not bool:
         raise ProbeError('ssh_sudo must be a boolean.')
+    if not require_probe:
+        return config
     proxy_port = config.get('proxy_port')
     controller_port = config.get('controller_port')
     controller_socket = config.get('controller_socket', '')
@@ -63,17 +68,43 @@ def read_config(path):
     node = config.get('node')
     if not isinstance(node, str) or not node.strip() or node.upper() in {'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE'}:
         raise ProbeError('Specify the exact leaf node name for the VPS.')
-    url = config.get('probe_url', '')
+    https_target(config.get('probe_url', ''))
+    if not config.get('egress_probe_url'):
+        raise ProbeError('Configure egress_probe_url in the private config before running a probe.')
+    https_target(config['egress_probe_url'])
+    addresses = config.get('expected_egress_ips')
+    if not isinstance(addresses, list) or not addresses or any(not isinstance(value, str) for value in addresses):
+        raise ProbeError('Configure expected_egress_ips with the VPS public addresses in the private config.')
+    try:
+        addresses = {ipaddress.ip_address(value) for value in addresses}
+    except ValueError:
+        raise ProbeError('Expected egress addresses must be IP literals.') from None
+    if any(not address.is_global or address.is_multicast or getattr(address, 'scope_id', None)
+           for address in addresses):
+        raise ProbeError('Expected egress addresses must be public unicast IPs.')
+    config['expected_egress_ips'] = addresses
+    status = config.get('expected_status')
+    if type(status) is not int or not 200 <= status <= 499:
+        raise ProbeError('Specify the probe endpoint’s expected HTTP status.')
+    return config
+
+
+def https_target(url):
+    """Validate a public probe address that carries no credentials.
+
+    Args:
+        url: Privately configured HTTPS URL.
+
+    Returns:
+        Parsed HTTPS URL.
+    """
     if not isinstance(url, str) or not url.isascii() or any(ord(char) <= 32 or ord(char) > 126 for char in url):
         raise ProbeError('Specify a public HTTPS probe URL.')
     target = urlsplit(url)
     if (target.scheme != 'https' or not target.hostname or target.username is not None
             or target.port not in (None, 443) or '?' in url or '#' in url):
         raise ProbeError('The probe URL must use HTTPS port 443 and contain only a host and path.')
-    status = config.get('expected_status')
-    if type(status) is not int or not 200 <= status <= 499:
-        raise ProbeError('Specify the probe endpoint’s expected HTTP status.')
-    return config
+    return target
 
 
 def connections(config):
@@ -103,13 +134,19 @@ def connections(config):
         controller.close()
 
 
-def probe(config):
-    """Check a fresh TLS connection and verify the exact Mihomo outbound node.
+def probe_target(config, url, status, *, read_egress=False):
+    """Check a fresh HTTPS connection against its exact Mihomo connection record.
 
     Args:
         config: Validated private settings.
+        url: Public endpoint to probe.
+        status: Expected HTTP response status.
+        read_egress: Whether the response body carries the observed source IP.
+
+    Returns:
+        The selected node's provider and the response body, if requested.
     """
-    target = urlsplit(config['probe_url'])
+    target = urlsplit(url)
     connection = http.client.HTTPSConnection(LOOPBACK, config['proxy_port'], timeout=TIMEOUT)
     connection.set_tunnel(target.hostname, 443)
     try:
@@ -120,14 +157,38 @@ def probe(config):
             if (str(metadata.get('sourcePort')) == source_port
                     and metadata.get('host', '').lower() == target.hostname
                     and record.get('chains', [])[:1] == [config['node']]):
+                provider = (record.get('providerChains') or [])[:1]
                 break
         else:
             raise ProbeError('Mihomo did not route the probe through the selected VPS node.')
         connection.request('GET', target.path or '/', headers={'Host': target.hostname, 'Connection': 'close'})
-        if connection.getresponse().status != config['expected_status']:
-            raise ProbeError('The AI endpoint returned an unexpected HTTP status.')
+        response = connection.getresponse()
+        if response.status != status:
+            raise ProbeError('A probe endpoint returned an unexpected HTTP status.')
+        body = response.read(MAX_EGRESS_RESPONSE + 1) if read_egress else b''
+        return provider, body
     finally:
         connection.close()
+
+
+def probe(config):
+    """Check AI connectivity and the public egress of the selected provider node.
+
+    Args:
+        config: Validated private settings.
+    """
+    ai_provider, _ = probe_target(config, config['probe_url'], config['expected_status'])
+    egress_provider, response = probe_target(config, config['egress_probe_url'], 200, read_egress=True)
+    if ai_provider != egress_provider:
+        raise ProbeError('The two probes used different Mihomo providers.')
+    try:
+        if len(response) > MAX_EGRESS_RESPONSE:
+            raise ValueError
+        address = ipaddress.ip_address(response.decode('ascii').strip())
+    except ValueError:
+        raise ProbeError('The egress endpoint did not return one plain IP address.') from None
+    if address not in config['expected_egress_ips']:
+        raise ProbeError('The observed egress does not match the configured VPS.')
 
 
 def remote(config, action, identifier=None):
@@ -199,7 +260,7 @@ def main():
     if identifier and not re.fullmatch(r'[a-f0-9]{32}', identifier):
         parser.error('Invalid deployment ID.')
     try:
-        config = read_config(args.config)
+        config = read_config(args.config, require_probe=args.action != 'status')
         if args.action == 'watch':
             return watch(config, identifier)
         if args.action == 'status':
@@ -208,7 +269,7 @@ def main():
             if remote(config, 'status') not in TERMINAL:
                 raise ProbeError('The VPS already has a deployment awaiting confirmation or recovery.')
             probe(config)
-            print('VPS rollback timer, SSH management, and the proxy baseline passed.')
+            print('VPS rollback timer, SSH management, and the AI and egress probes passed.')
         if args.action == 'confirm':
             probe(config)
             if remote(config, 'renew', identifier) != 'verified' or remote(config, 'confirm', identifier) != 'confirmed':

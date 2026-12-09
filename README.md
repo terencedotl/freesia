@@ -208,9 +208,9 @@ This checks both subscription formats and their display name, confirms the provi
 
 ## Updating
 
-For changes on an existing VPS, use the [guarded deployment procedure](docs/vps-rollback.md) to recover registered files and services if the workstation loses its proxy path.
+For changes to Xray routing or the published Clash subscription rules on an existing VPS, use the matching scope in the [guarded deployment procedure](docs/vps-rollback.md).
 
-After changing repository code or `server/config/setup.conf`, rerun the matching VPS installer:
+Use the matching VPS installer for initial setup or changes that need coordinated configuration of the proxy, Caddy, and the firewall. For an existing VPS, prepare recovery for the affected resources before running the full installer.
 
 ```bash
 sudo bash server/install-ubuntu.sh
