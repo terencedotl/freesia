@@ -236,13 +236,19 @@ def arm(args, previous):
         if systemctl(check, '--quiet', TIMER).returncode:
             raise RollbackError('The VPS rollback timer must be enabled and active before arming.')
     scope = getattr(args, 'scope', None)
+    subscriptions = []
     if scope == 'xray-routing':
         paths, services = [XRAY_CONFIG], ['xray.service']
     elif scope == 'subscription-rules':
-        paths, services = [subscription_file()], []
+        paths, services = [], []
+        subscriptions = [subscription_file()]
     else:
         paths = list(dict.fromkeys(args.file))
         services = list(dict.fromkeys(args.service))
+        if getattr(args, 'with_subscriptions', False):
+            full = subscription_file()
+            subscriptions = [full, full.with_name(full.stem + '-provider.yaml'),
+                             full.with_name(full.stem + '-shadowrocket.txt')]
     for service in services:
         if not re.fullmatch(r'[A-Za-z0-9_.@-]+\.service', service) or service.startswith(('-', UNIT_NAME)):
             raise RollbackError('Specify an application systemd service by its full unit name.')
@@ -255,9 +261,9 @@ def arm(args, previous):
         shutil.rmtree(snapshot)
     snapshot.mkdir(mode=0o700)
     files = []
-    for index, path in enumerate(paths):
+    for index, path in enumerate(paths + subscriptions):
         present = True
-        if scope == 'subscription-rules':
+        if path in subscriptions:
             write_private(path, snapshot / str(index))
         elif validate_path(path):
             if scope == 'xray-routing':
@@ -349,7 +355,7 @@ def restore_file(state, index):
     """
     record = state['files'][index]
     path = Path(record['path'])
-    subscription = state.get('scope') == 'subscription-rules'
+    subscription = path.parent == SUBSCRIPTION_DIR
     if subscription:
         validate_subscription_dir()
     else:
@@ -551,6 +557,8 @@ def main():
     targets = arm_command.add_mutually_exclusive_group(required=True)
     targets.add_argument('--file', type=Path, action='append')
     targets.add_argument('--scope', choices=SCOPES)
+    arm_command.add_argument('--with-subscriptions', action='store_true',
+                             help='Also snapshot the full, provider and Shadowrocket files with --file.')
     arm_command.add_argument('--service', action='append', default=[])
     arm_command.add_argument('--seconds', type=int, default=300)
     for action in ('apply', 'run-apply', 'renew', 'confirm', 'status'):
@@ -564,8 +572,8 @@ def main():
     if ((args.action == 'run-apply' and not args.command)
             or (getattr(args, 'command', None) and not Path(args.command[0]).is_absolute())):
         parser.error('Pass an absolute command path after the deployment ID.')
-    if args.action == 'arm' and args.scope and args.service:
-        parser.error('A predefined scope already selects its services.')
+    if args.action == 'arm' and args.scope and (args.service or args.with_subscriptions):
+        parser.error('A predefined scope already selects its files and services.')
     if args.action == 'arm' and not 60 <= args.seconds <= 3600:
         parser.error('The rollback window must be between 60 and 3600 seconds.')
     if os.geteuid() != 0:

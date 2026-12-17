@@ -197,6 +197,29 @@ class RecoveryTests(unittest.TestCase):
             self.run_command('check')
             self.assertEqual(json.loads(self.config.read_text()), installed)
 
+    def test_rename_recovery_restores_config_and_all_three_subscriptions(self):
+        """Restore every renamed file without exposing tokenized names to subprocesses."""
+        directory = self.state_dir.parent / 'subscription'
+        directory.mkdir(mode=0o750)
+        files = [directory / ('fixture-token' + suffix)
+                 for suffix in ('.yaml', '-provider.yaml', '-shadowrocket.txt')]
+        for index, path in enumerate(files):
+            path.write_text(str(index))
+            path.chmod(0o640)
+        with patch.object(server, 'SUBSCRIPTION_DIR', directory), patch.object(server, 'validate_parents'), \
+                patch.object(server.pwd, 'getpwnam', return_value=argparse.Namespace(pw_uid=os.getuid())), \
+                patch.object(server.subprocess, 'run', wraps=subprocess.run) as calls:
+            self.run_command('arm', file=[self.config], with_subscriptions=True, service=[], seconds=60)
+            for path in [self.config, *files]:
+                path.write_text('renamed')
+            self.clock += 61
+            self.run_command('check')
+            self.assertEqual(self.config.read_text(), 'previous')
+            for index, path in enumerate(files):
+                self.assertEqual(path.read_text(), str(index))
+                self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+            self.assertNotIn('fixture-token', repr(calls.call_args_list))
+
     def test_subscription_scope_preserves_nodes_bypass_and_provider_on_apply_and_restore(self):
         """Publish just generated rules while keeping all token-bearing paths out of subprocesses."""
         directory = self.state_dir.parent / 'subscription'
