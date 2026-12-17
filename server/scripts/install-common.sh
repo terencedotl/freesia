@@ -275,7 +275,7 @@ REALITY_SHORT_ID=${reality_short_id}
 SUB_TOKEN=${sub_token}
 
 # Client example settings
-CLASH_PROXY_NAME=${CLASH_PROXY_NAME}
+CLASH_PROXY_NAME=$(printf '%q' "${CLASH_PROXY_NAME}")
 CLASH_MIXED_PORT=${CLASH_MIXED_PORT}
 CLASH_GLOBAL_MODE=${CLASH_GLOBAL_MODE}
 CLASH_RULE_MODE=${CLASH_RULE_MODE}
@@ -469,7 +469,8 @@ EOF
 
 write_subscription_yaml() {
     local yaml_file="$1"
-    local ipv6_proxy_name="${CLASH_PROXY_NAME}-ipv6"
+    local ipv6_proxy_name
+    ipv6_proxy_name="$(clash_ipv6_name)"
     local proxy_entries=""
     local proxy_group_entries=""
 
@@ -512,7 +513,8 @@ EOF
 
 write_proxy_provider_yaml() {
     local yaml_file="$1"
-    local ipv6_proxy_name="${CLASH_PROXY_NAME}-ipv6"
+    local ipv6_proxy_name
+    ipv6_proxy_name="$(clash_ipv6_name)"
     local proxy_entries=""
 
     proxy_entries="$(emit_vless_proxy_yaml "  " "${CLASH_PROXY_NAME}" "${public_ip}")"
@@ -532,7 +534,8 @@ write_shadowrocket_subscription() {
     local subscription_file="$1"
 
     SHADOWROCKET_IPV4="${public_ip}" SHADOWROCKET_IPV6="${public_ipv6}" \
-    SHADOWROCKET_NAME="${CLASH_PROXY_NAME}" SHADOWROCKET_PORT="${xray_port}" \
+    SHADOWROCKET_NAME="${CLASH_PROXY_NAME}" SHADOWROCKET_IPV6_NAME="$(clash_ipv6_name)" \
+    SHADOWROCKET_PORT="${xray_port}" \
     SHADOWROCKET_UUID="${xray_uuid}" SHADOWROCKET_SNI="${reality_server_name}" \
     SHADOWROCKET_PUBLIC_KEY="${reality_public_key}" SHADOWROCKET_SHORT_ID="${reality_short_id}" \
     python3 - > "${subscription_file}" <<'PY'
@@ -544,7 +547,7 @@ settings = os.environ
 name = settings['SHADOWROCKET_NAME']
 nodes = [(name, settings['SHADOWROCKET_IPV4'])]
 if settings['SHADOWROCKET_IPV6']:
-    nodes.append((f'{name}-ipv6', f"[{settings['SHADOWROCKET_IPV6']}]"))
+    nodes.append((settings['SHADOWROCKET_IPV6_NAME'], f"[{settings['SHADOWROCKET_IPV6']}]"))
 
 links = []
 for name, host in nodes:

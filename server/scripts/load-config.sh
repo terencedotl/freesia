@@ -35,12 +35,20 @@ load_project_config() {
     : "${REALITY_PUBLIC_KEY:=AUTO_GENERATE}"
     : "${REALITY_SHORT_ID:=AUTO_GENERATE}"
     : "${SUB_TOKEN:=AUTO_GENERATE}"
-    : "${CLASH_PROXY_NAME:=example-vless-reality}"
+    : "${CLASH_PROXY_NAME:=TCP IPv4}"
     : "${CLASH_MIXED_PORT:=7897}"
     : "${CLASH_SOCKS_PORT:=7898}"
     : "${CLASH_GLOBAL_MODE:=global}"
     : "${CLASH_RULE_MODE:=rule}"
     : "${CLASH_DIRECT_EXTRA_DOMAINS:=}"
+}
+
+clash_ipv6_name() {
+    if [[ "${CLASH_PROXY_NAME}" == 'TCP IPv4' ]]; then
+        printf '%s' 'TCP IPv6'
+    else
+        printf '%s-ipv6' "${CLASH_PROXY_NAME}"
+    fi
 }
 
 should_autogenerate() {

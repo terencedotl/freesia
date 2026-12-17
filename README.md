@@ -64,6 +64,8 @@ Common settings:
 
 `CLASH_DIRECT_EXTRA_DOMAINS` changes the server-managed defaults in the published subscription. Personal computer rules belong in `client/user-config/` instead.
 
+The default nodes are `TCP IPv4` and, when available, `TCP IPv6`. Existing custom values of `CLASH_PROXY_NAME` keep the `-ipv6` suffix for the second node. After a rename, refresh the existing subscription, check the selected node and update any local references to the old name, including the rollback monitor.
+
 The default subscription display name is `VLESS REALITY`. To customize it, set `SUBSCRIPTION_NAME='My VPS'`. The installer prints a full URL ending in `/<private-token>/My%20VPS.yaml` for that example. Clients can read the title from the HTTP response or the URL's filename. Existing URLs continue to work, and existing profiles may keep their local names. The setting does not rename nodes.
 
 Notes:

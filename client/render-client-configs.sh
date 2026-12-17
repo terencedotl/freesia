@@ -100,7 +100,7 @@ q_reality_public_key="$(yaml_quote "${reality_public_key}")"
 q_reality_short_id="$(yaml_quote "${reality_short_id}")"
 q_provider_url="$(yaml_quote "${provider_url}")"
 
-ipv6_proxy_name="${CLASH_PROXY_NAME}-ipv6"
+ipv6_proxy_name="$(clash_ipv6_name)"
 proxy_entries="$(emit_rendered_proxy_yaml "" "${CLASH_PROXY_NAME}" "${public_ip}")"
 proxy_group_entries="  - ${q_proxy_name}"
 if [[ -n "${public_ipv6}" ]]; then

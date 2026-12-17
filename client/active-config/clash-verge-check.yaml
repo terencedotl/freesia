@@ -28,7 +28,7 @@ external-controller-cors:
   - https://metacubex.github.io
   - https://board.zash.run.place
 proxies:
-- name: 'vless-reality'
+- name: 'TCP IPv4'
   type: vless
   server: '<server-public-ip>'
   port: 443
@@ -48,12 +48,12 @@ proxy-groups:
 - name: PROXY
   type: select
   proxies:
-  - 'vless-reality'
+  - 'TCP IPv4'
 - name: Auto
   type: select
   proxies:
   - PROXY
-  - 'vless-reality'
+  - 'TCP IPv4'
 rules:
 - IP-CIDR,<server-public-ip>/32,DIRECT,no-resolve
 - PROCESS-NAME,Homebrew,DIRECT

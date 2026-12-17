@@ -29,6 +29,33 @@ reality_public_key="test-public-key"
 reality_short_id="0123456789abcdef"
 subscription_port="8443"
 sub_token="test-token"
+CLASH_PROXY_NAME='TCP IPv4'
+PROJECT_USER_CONFIG="${TEMP_DIR}/setup.conf"
+reality_private_key="synthetic-key"
+reality_fingerprint="chrome"
+reality_dest="example.com:443"
+CLASH_DIRECT_EXTRA_DOMAINS=""
+write_runtime_config
+unset CLASH_PROXY_NAME
+source "${PROJECT_USER_CONFIG}"
+[[ "${CLASH_PROXY_NAME}" == 'TCP IPv4' ]]
+write_subscription_yaml "${TEMP_DIR}/tcp.yaml"
+write_proxy_provider_yaml "${TEMP_DIR}/tcp-provider.yaml"
+write_shadowrocket_subscription "${TEMP_DIR}/tcp-mobile.txt"
+for family in IPv4 IPv6; do
+    [[ "$(grep -Fc "'TCP ${family}'" "${TEMP_DIR}/tcp.yaml")" -eq 3 ]]
+    grep -Fq "name: 'TCP ${family}'" "${TEMP_DIR}/tcp-provider.yaml"
+done
+python3 - "${TEMP_DIR}/tcp-mobile.txt" <<'PY'
+import base64
+from pathlib import Path
+import sys
+from urllib.parse import parse_qs, urlsplit
+
+links = base64.b64decode(Path(sys.argv[1]).read_bytes()).decode().splitlines()
+assert [parse_qs(urlsplit(link).query)['remarks'][0] for link in links] == ['TCP IPv4', 'TCP IPv6']
+PY
+
 CLASH_PROXY_NAME="Test node & IPv4"
 
 [[ "$(SUBSCRIPTION_NAME='My VPS' subscription_name_metadata | cut -f4)" == 'My%20VPS.yaml' ]]
