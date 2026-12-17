@@ -35,6 +35,7 @@ reality_private_key="synthetic-key"
 reality_fingerprint="chrome"
 reality_dest="example.com:443"
 CLASH_DIRECT_EXTRA_DOMAINS=""
+HYSTERIA2_PASSWORD=""
 write_runtime_config
 unset CLASH_PROXY_NAME
 source "${PROJECT_USER_CONFIG}"
@@ -55,6 +56,36 @@ from urllib.parse import parse_qs, urlsplit
 links = base64.b64decode(Path(sys.argv[1]).read_bytes()).decode().splitlines()
 assert [parse_qs(urlsplit(link).query)['remarks'][0] for link in links] == ['TCP IPv4', 'TCP IPv6']
 PY
+
+(
+    HYSTERIA2_PASSWORD="$(openssl rand -hex 32)"
+    write_subscription_yaml "${TEMP_DIR}/dual.yaml"
+    write_proxy_provider_yaml "${TEMP_DIR}/dual-provider.yaml"
+    write_shadowrocket_subscription "${TEMP_DIR}/dual-mobile.txt"
+    for family in IPv4 IPv6; do
+        [[ "$(grep -Fc "'UDP ${family}'" "${TEMP_DIR}/dual.yaml")" -eq 3 ]]
+        grep -Fq "name: 'UDP ${family}'" "${TEMP_DIR}/dual-provider.yaml"
+    done
+    [[ "$(grep -Fc 'skip-cert-verify: false' "${TEMP_DIR}/dual.yaml")" -eq 2 ]]
+    python3 - "${TEMP_DIR}/dual-mobile.txt" "${HYSTERIA2_PORTS}" <<'PY'
+import base64
+from pathlib import Path
+import sys
+from urllib.parse import unquote, urlsplit
+
+links = base64.b64decode(Path(sys.argv[1]).read_bytes()).decode().splitlines()
+assert len(links) == 4
+for link, family, host in zip(links[2:], ('IPv4', 'IPv6'), ('203.0.113.10', '2001:db8::10')):
+    uri = urlsplit(link)
+    assert uri.scheme == 'hysteria2' and uri.hostname == host
+    assert uri.netloc.endswith(':' + sys.argv[2]) and unquote(uri.fragment) == 'UDP ' + family
+    assert uri.query == 'sni=203.0.113.10.sslip.io'
+PY
+    public_ipv6=""
+    write_subscription_yaml "${TEMP_DIR}/v4.yaml"
+    grep -Fq "name: 'UDP IPv4'" "${TEMP_DIR}/v4.yaml"
+    ! grep -Fq "name: 'UDP IPv6'" "${TEMP_DIR}/v4.yaml"
+)
 
 CLASH_PROXY_NAME="Test node & IPv4"
 

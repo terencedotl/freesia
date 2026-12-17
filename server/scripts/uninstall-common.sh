@@ -53,6 +53,14 @@ detect_os() {
 
 remove_services() {
     info "Stopping services..."
+    if [[ -f /etc/systemd/system/freesia-udp.service ]]; then
+        systemctl disable --now freesia-udp-reload.path freesia-udp.service
+        if ufw status | grep -Fq 'Freesia UDP'; then
+            ufw delete allow "${HYSTERIA2_PORTS%%-*}/udp"
+        fi
+        rm -f /etc/systemd/system/freesia-udp{.service,-reload.path,-reload.service}
+        rm -f /etc/freesia-udp.{nft,json} /usr/local/bin/freesia-udp
+    fi
     systemctl disable --now xray 2>/dev/null || true
     systemctl disable --now caddy 2>/dev/null || true
 }

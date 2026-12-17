@@ -109,6 +109,14 @@ if [[ -n "${public_ipv6}" ]]; then
 fi
 
 mkdir -p "${DOCS_DIR}"
+if [[ -n "${HYSTERIA2_PASSWORD}" ]]; then
+    if [[ "${DOCS_DIR}" -ef "${DEFAULT_OUTPUT_DIR}" ]]; then
+        echo "Choose a private output directory for generated credentials." >&2
+        exit 1
+    fi
+    umask 077
+    append_udp_nodes '' '  '
+fi
 
 cat > "${DOCS_DIR}/clash-verge.yaml" <<EOF
 # Generated from server/config/setup.conf(.example) by client/render-client-configs.sh

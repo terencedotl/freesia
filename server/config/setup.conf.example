@@ -12,6 +12,8 @@ REALITY_DEST=www.cloudflare.com:443
 REALITY_FINGERPRINT=chrome
 SUBSCRIPTION_PORT=8443
 SUBSCRIPTION_NAME='VLESS REALITY'
+# Publish UDP nodes only after verifying the separate service.
+HYSTERIA2_PASSWORD=
 
 # Use AUTO_GENERATE to let the installer create a random value during installation.
 XRAY_UUID=AUTO_GENERATE
