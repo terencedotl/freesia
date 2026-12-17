@@ -4,7 +4,7 @@ The authoritative terms are the English [project LICENSE](../LICENSE), named **C
 
 ## Which Versions These Terms Cover
 
-The license applies from the first commit that replaces the root GPL-3.0 license after [`5019933e813c718da6b176c246331a2f92f71f81`](https://github.com/yoonshilee/clash-proxy-vless-setup/commit/5019933e813c718da6b176c246331a2f92f71f81), and to later versions offered under the new terms. Commit `5019933e813c718da6b176c246331a2f92f71f81` is the GPL-3.0 baseline; it is not covered by the new noncommercial restriction.
+The license applies from the first commit that replaces the root GPL-3.0 license after [`5019933e813c718da6b176c246331a2f92f71f81`](https://github.com/terencedotl/freesia/commit/5019933e813c718da6b176c246331a2f92f71f81), and to later versions offered under the new terms. Commit `5019933e813c718da6b176c246331a2f92f71f81` is the GPL-3.0 baseline; it is not covered by the new noncommercial restriction.
 
 Earlier versions, and material already lawfully released under GPL-3.0, retain their existing licensing rights. Changing the license of future versions does not revoke those rights. A person can continue to obtain the GPL version and use it commercially while complying with GPL. Material that has an independently applicable earlier or third-party license can still be used under that license.
 
@@ -23,7 +23,7 @@ Commercial use requires prior, separate written authorization from the applicabl
 
 Making the resulting project public, offering a free tier, giving credit, or acting through a nonprofit organization does not by itself exempt a commercial purpose. Fair use, independent implementation of unprotected ideas, and independently applicable earlier or third-party licenses remain unaffected. The license does not claim ownership of ideas or restrict acts that do not require the licensor's permission.
 
-To request authorization for rights controlled by the maintainer, contact the repository owner, **yoonshilee**, using a [licensing request in this repository](https://github.com/yoonshilee/clash-proxy-vless-setup/issues/new). Identify the legal recipient, exact versions or covered files, the proposed product or service, and the intended commercial use. Share only nonsensitive information publicly; do not post credentials, private subscription URLs, or private operational details. Starting a request is not approval. The written authorization must define the recipient, covered material, and permitted use; it may be free or paid.
+To request authorization for rights controlled by the maintainer, contact the repository maintainer using a [licensing request in this repository](https://github.com/terencedotl/freesia/issues/new). Identify the legal recipient, exact versions or covered files, the proposed product or service, and the intended commercial use. Share only nonsensitive information publicly; do not post credentials, private subscription URLs, or private operational details. Starting a request is not approval. The written authorization must define the recipient, covered material, and permitted use; it may be free or paid.
 
 ## XERJ May Index, but Does Not Acquire General Commercial Rights
 
@@ -39,7 +39,7 @@ XERJ must not characterize this permission as MIT relicensing, ownership transfe
 
 ## The Commit Named in the XERJ Email
 
-Commit [`49492865e2b5bdc05fa6319004d978c05549b5fc`](https://github.com/yoonshilee/clash-proxy-vless-setup/commit/49492865e2b5bdc05fa6319004d978c05549b5fc), titled `feat(traffic): add secure dashboard deployment`, is within the GPL-3.0 baseline. Its original GPL permissions are not replaced by this change. There is no additional MIT grant in this repository.
+Commit [`49492865e2b5bdc05fa6319004d978c05549b5fc`](https://github.com/terencedotl/freesia/commit/49492865e2b5bdc05fa6319004d978c05549b5fc), titled `feat(traffic): add secure dashboard deployment`, is within the GPL-3.0 baseline. Its original GPL permissions are not replaced by this change. There is no additional MIT grant in this repository.
 
 To obtain an index reflecting the new terms, XERJ would need to select a public snapshot that actually contains the new license and show that snapshot's license correctly. A request to XERJ about its own processing can describe the intended indexing purpose, but cannot remove existing GPL rights from unrelated recipients of earlier GPL material. Indexing a new snapshot does not erase those independent rights either.
 
