@@ -71,15 +71,19 @@ PY
 import base64
 from pathlib import Path
 import sys
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
-links = base64.b64decode(Path(sys.argv[1]).read_bytes()).decode().splitlines()
+links = base64.b64decode(Path(sys.argv[1]).read_bytes().strip(), validate=True).decode().splitlines()
 assert len(links) == 4
+primary_port = int(sys.argv[2].split(',', 1)[0].split('-', 1)[0])
 for link, family, host in zip(links[2:], ('IPv4', 'IPv6'), ('203.0.113.10', '2001:db8::10')):
     uri = urlsplit(link)
     assert uri.scheme == 'hysteria2' and uri.hostname == host
-    assert uri.netloc.endswith(':' + sys.argv[2]) and unquote(uri.fragment) == 'UDP ' + family
-    assert uri.query == 'sni=203.0.113.10.sslip.io'
+    assert uri.port == primary_port and uri.path == '' and unquote(uri.fragment) == 'UDP ' + family
+    assert parse_qs(uri.query, strict_parsing=True) == {
+        'sni': ['203.0.113.10.sslip.io'],
+        'mport': [sys.argv[2]],
+    }
 PY
     public_ipv6=""
     write_subscription_yaml "${TEMP_DIR}/v4.yaml"
@@ -146,7 +150,8 @@ for link, expected_host, expected_name in zip(
 ):
     url = urlsplit(link)
     assert url.scheme == 'vless', 'Shadowrocket subscription must use VLESS links'
-    authority = base64.urlsafe_b64decode(url.netloc + '=' * (-len(url.netloc) % 4)).decode()
+    assert len(url.netloc) % 4 == 0, 'Shadowrocket VLESS Base64 authority must keep padding'
+    authority = base64.urlsafe_b64decode(url.netloc).decode()
     assert authority == f':11111111-1111-4111-8111-111111111111@{expected_host}:443'
     assert parse_qs(url.query, strict_parsing=True) == {
         'remarks': [expected_name],

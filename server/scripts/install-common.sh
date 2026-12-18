@@ -554,7 +554,7 @@ if settings['SHADOWROCKET_IPV6']:
 links = []
 for name, host in nodes:
     authority = f":{settings['SHADOWROCKET_UUID']}@{host}:{settings['SHADOWROCKET_PORT']}"
-    encoded = base64.urlsafe_b64encode(authority.encode()).decode().rstrip('=')
+    encoded = base64.urlsafe_b64encode(authority.encode()).decode()
     options = urlencode({
         'remarks': name,
         'tls': '1',
@@ -570,9 +570,13 @@ for name, host in nodes:
 if settings['HYSTERIA2_PASSWORD']:
     password = settings['HYSTERIA2_PASSWORD']
     ports = settings['HYSTERIA2_PORTS']
+    primary_port = ports.split(',', 1)[0].split('-', 1)[0]
     sni = settings['SHADOWROCKET_IPV4'] + '.sslip.io'
+    query = f'sni={sni}'
+    if ports != primary_port:
+        query += f'&mport={ports}'
     for family, (_, host) in zip(('IPv4', 'IPv6'), nodes):
-        links.append(f'hysteria2://{password}@{host}:{ports}/?sni={sni}#UDP%20{family}')
+        links.append(f'hysteria2://{password}@{host}:{primary_port}?{query}#UDP%20{family}')
 
 print(base64.b64encode('\n'.join(links).encode()).decode())
 PY
