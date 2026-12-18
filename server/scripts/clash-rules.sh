@@ -568,3 +568,64 @@ emit_clash_rule_lines() {
         printf '%sMATCH,PROXY\n' "${prefix}"
     fi
 }
+
+emit_shadowrocket_rule_lines() {
+    local public_ip="${1:-}"
+    local public_ipv6="${2:-}"
+    local extra_domains="${CLASH_DIRECT_EXTRA_DOMAINS:-}"
+    local domain=""
+    local seen_domains=$'\n'
+
+    if [[ -n "${public_ip}" ]]; then
+        printf 'IP-CIDR,%s/32,DIRECT,no-resolve\n' "${public_ip}"
+    fi
+
+    if [[ -n "${public_ipv6}" ]]; then
+        printf 'IP-CIDR6,%s/128,DIRECT,no-resolve\n' "${public_ipv6}"
+    fi
+
+    for domain in "${CLASH_HOMEBREW_DIRECT_SUFFIXES[@]}"; do
+        [[ -n "${domain}" ]] || continue
+        [[ "${seen_domains}" == *$'\n'"${domain}"$'\n'* ]] && continue
+        seen_domains+="${domain}"$'\n'
+        printf 'DOMAIN-SUFFIX,%s,DIRECT\n' "${domain}"
+    done
+
+    for domain in "${CLASH_GITHUB_PROXY_SUFFIXES[@]}"; do
+        [[ -n "${domain}" ]] || continue
+        [[ "${seen_domains}" == *$'\n'"${domain}"$'\n'* ]] && continue
+        seen_domains+="${domain}"$'\n'
+        printf 'DOMAIN-SUFFIX,%s,PROXY\n' "${domain}"
+    done
+
+    for domain in \
+        "${CLASH_MICROSOFT_DIRECT_SUFFIXES[@]}" \
+        "${CLASH_APPLE_DIRECT_SUFFIXES[@]}" \
+        "${CLASH_NPM_DIRECT_SUFFIXES[@]}" \
+        "${CLASH_HK_MACAO_EDUCATION_DIRECT_SUFFIXES[@]}" \
+        "${CLASH_CHINA_APP_DIRECT_SUFFIXES[@]}"; do
+        [[ -n "${domain}" ]] || continue
+        [[ "${seen_domains}" == *$'\n'"${domain}"$'\n'* ]] && continue
+        seen_domains+="${domain}"$'\n'
+        printf 'DOMAIN-SUFFIX,%s,DIRECT\n' "${domain}"
+    done
+
+    while IFS= read -r domain; do
+        [[ -n "${domain}" ]] || continue
+        [[ "${seen_domains}" == *$'\n'"${domain}"$'\n'* ]] && continue
+        seen_domains+="${domain}"$'\n'
+        printf 'DOMAIN-SUFFIX,%s,DIRECT\n' "${domain}"
+    done < <(normalize_domain_list "${extra_domains}")
+
+    for domain in "${CLASH_OPENAI_PROXY_SUFFIXES[@]}" "${CLASH_GEMINI_PROXY_SUFFIXES[@]}"; do
+        [[ -n "${domain}" ]] || continue
+        [[ "${seen_domains}" == *$'\n'"${domain}"$'\n'* ]] && continue
+        seen_domains+="${domain}"$'\n'
+        printf 'DOMAIN-SUFFIX,%s,PROXY\n' "${domain}"
+    done
+
+    # Keep explicit proxy rules ahead of the domestic domain and IP fallbacks.
+    printf 'DOMAIN-SUFFIX,cn,DIRECT\n'
+    printf 'GEOIP,CN,DIRECT\n'
+    printf 'FINAL,PROXY\n'
+}

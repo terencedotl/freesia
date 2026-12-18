@@ -44,6 +44,17 @@ write_shadowrocket_subscription "${TEMP_DIR}/dual-no-hy2.txt"
 public_ipv6=""
 write_shadowrocket_subscription "${TEMP_DIR}/v4-no-hy2.txt"
 
+# Case 6: Shadowrocket .conf routing file (dual-stack)
+public_ip="203.0.113.1"
+public_ipv6="2001:db8::10"
+write_shadowrocket_config "${TEMP_DIR}/dual-routing.conf"
+validate_shadowrocket_config "${TEMP_DIR}/dual-routing.conf"
+
+# Case 7: Shadowrocket .conf routing file (IPv4-only)
+public_ipv6=""
+write_shadowrocket_config "${TEMP_DIR}/v4-routing.conf"
+validate_shadowrocket_config "${TEMP_DIR}/v4-routing.conf"
+
 python3 - "${TEMP_DIR}" "${xray_uuid}" "${xray_port}" "${reality_server_name}" \
     "${reality_public_key}" "${reality_short_id}" "${synthetic_hy2_password}" <<'PY'
 import base64
@@ -140,5 +151,28 @@ v4_no_hy2 = decode_subscription('v4-no-hy2.txt')
 assert len(v4_no_hy2) == 1
 assert_vless_links(v4_no_hy2, '203.0.113.1')
 
-print('Validated Shadowrocket subscription padded VLESS Base64 and Hysteria 2 mport URIs.')
+# Case 6 & 7: Shadowrocket .conf routing config
+dual_conf = Path(temp_dir, 'dual-routing.conf').read_text().splitlines()
+assert '[General]' in dual_conf
+assert '[Rule]' in dual_conf
+assert 'IP-CIDR,203.0.113.1/32,DIRECT,no-resolve' in dual_conf
+assert 'IP-CIDR6,2001:db8::10/128,DIRECT,no-resolve' in dual_conf
+assert not any(line.startswith(('GEOSITE,', 'PROCESS-NAME,', 'MATCH,')) for line in dual_conf)
+github_idx = dual_conf.index('DOMAIN-SUFFIX,github.com,PROXY')
+openai_idx = dual_conf.index('DOMAIN-SUFFIX,openai.com,PROXY')
+gemini_idx = dual_conf.index('DOMAIN-SUFFIX,gemini.google.com,PROXY')
+cn_idx = dual_conf.index('DOMAIN-SUFFIX,cn,DIRECT')
+geoip_idx = dual_conf.index('GEOIP,CN,DIRECT')
+final_idx = dual_conf.index('FINAL,PROXY')
+assert github_idx < cn_idx
+assert openai_idx < cn_idx
+assert gemini_idx < cn_idx
+assert cn_idx < geoip_idx < final_idx
+assert dual_conf[-1] == 'FINAL,PROXY'
+
+v4_conf = Path(temp_dir, 'v4-routing.conf').read_text().splitlines()
+assert 'IP-CIDR,203.0.113.1/32,DIRECT,no-resolve' in v4_conf
+assert not any(line.startswith('IP-CIDR6,') for line in v4_conf)
+
+print('Validated Shadowrocket subscription URIs and .conf routing configuration.')
 PY

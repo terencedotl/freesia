@@ -67,6 +67,16 @@ assert_http_status "${named_path}" 200 'same named subscription from Shadowrocke
 assert_subscription_title
 cmp "${TEMP_DIR}/shadowrocket" "${TEMP_DIR}/response"
 
+assert_http_status "/${SUBSCRIPTION_TEST_TOKEN}.conf" 200 'Shadowrocket routing config' "${shadowrocket_agent}"
+grep -Eq '^\[General\]$' "${TEMP_DIR}/response"
+grep -Eq '^\[Rule\]$' "${TEMP_DIR}/response"
+grep -Eq '^FINAL,PROXY$' "${TEMP_DIR}/response"
+cp "${TEMP_DIR}/response" "${TEMP_DIR}/shadowrocket-conf"
+
+named_conf_path="/${SUBSCRIPTION_TEST_TOKEN}/VLESS%20REALITY.conf"
+assert_http_status "${named_conf_path}" 200 'named Shadowrocket routing config' "${shadowrocket_agent}"
+cmp "${TEMP_DIR}/shadowrocket-conf" "${TEMP_DIR}/response"
+
 assert_http_status "/${SUBSCRIPTION_TEST_TOKEN}-provider.yaml" 200 'node provider'
 grep -Eq '^proxies:' "${TEMP_DIR}/response"
 ! grep -Eq '^rules:' "${TEMP_DIR}/response"
@@ -81,9 +91,12 @@ assert_http_status "/${SUBSCRIPTION_TEST_TOKEN}.yaml.bak" 404 'subscription back
 assert_http_status "/${SUBSCRIPTION_TEST_TOKEN}-provider.yaml.bak" 404 'provider backup'
 assert_http_status "/wrong-${SUBSCRIPTION_TEST_TOKEN}.yaml" 404 'unknown subscription from Shadowrocket' "${shadowrocket_agent}"
 assert_http_status "/${SUBSCRIPTION_TEST_TOKEN}-shadowrocket.txt" 404 'internal Shadowrocket file' "${shadowrocket_agent}"
+assert_http_status "/${SUBSCRIPTION_TEST_TOKEN}-shadowrocket.conf" 404 'internal Shadowrocket config file' "${shadowrocket_agent}"
+assert_http_status "/wrong-${SUBSCRIPTION_TEST_TOKEN}.conf" 404 'unknown Shadowrocket config' "${shadowrocket_agent}"
 assert_http_status "/wrong-${SUBSCRIPTION_TEST_TOKEN}/${named_filename}" 404 'named subscription with unknown token'
 assert_http_status "/${SUBSCRIPTION_TEST_TOKEN}/" 404 'token directory'
 assert_http_status "/${SUBSCRIPTION_TEST_TOKEN}/sub/${named_filename}" 404 'nested path under token directory'
 assert_http_status "${named_path}.bak" 404 'named subscription backup'
+assert_http_status "${named_conf_path}.bak" 404 'named Shadowrocket config backup'
 
 echo 'Validated subscription access: exact tokenized paths only; public discovery paths return 404.'
