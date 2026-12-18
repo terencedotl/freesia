@@ -173,6 +173,8 @@ RENDER_OUTPUT_DIR="${TEMP_DIR}/rendered" \
 bash "${REPO_ROOT}/client/render-client-configs.sh"
 
 bash "${REPO_ROOT}/client/validate-subscription.sh" "${TEMP_DIR}/rendered/clash-verge-check.yaml"
+bash "${REPO_ROOT}/client/validate-subscription.sh" "${REPO_ROOT}/client/active-config/clash-verge.yaml"
+bash "${REPO_ROOT}/client/validate-subscription.sh" "${REPO_ROOT}/client/active-config/clash-verge-check.yaml"
 [[ -f "${TEMP_DIR}/rendered/mihomo-provider.yaml" ]]
 [[ ! -f "${TEMP_DIR}/rendered/custom-routing-rules.yaml" ]]
 grep -Fq '# __USER_RULES__' "${TEMP_DIR}/rendered/mihomo-provider.yaml"
@@ -203,7 +205,10 @@ grep -Fq 'DOMAIN-SUFFIX,devstreaming-cdn.apple.com,DIRECT' "${TEMP_DIR}/rendered
 for profile in "${subscription_file}" \
     "${TEMP_DIR}/rendered/clash-verge.yaml" \
     "${TEMP_DIR}/rendered/clash-verge-check.yaml" \
-    "${TEMP_DIR}/rendered/mihomo-provider.yaml"; do
+    "${TEMP_DIR}/rendered/mihomo-provider.yaml" \
+    "${REPO_ROOT}/client/active-config/clash-verge.yaml" \
+    "${REPO_ROOT}/client/active-config/clash-verge-check.yaml" \
+    "${REPO_ROOT}/client/active-config/mihomo-provider.yaml"; do
     for domain in apple.com apple.com.cn itunes.com icloud.com icloud.com.cn icloud-content.com \
         apple-cloudkit.com apple-livephotoskit.com apple-dns.net apzones.com \
         10086.cn chinamobile.com cmpassport.com 10010.com 10010.cn \
@@ -262,19 +267,41 @@ for profile in "${subscription_file}" \
     for domain in edu.hk edu.mo hku.hk eduhk.hk ust.hk hkapa.edu hkac.edu hksyu.edu umac.mo; do
         grep -Fq "DOMAIN-SUFFIX,${domain},DIRECT" "${profile}"
     done
+    for domain in gemini.google.com google.com googleapis.com clients6.google.com \
+        gstatic.com googleusercontent.com deepmind.com deepmind.google ai.google.dev; do
+        grep -Fq "DOMAIN-SUFFIX,${domain},PROXY" "${profile}"
+    done
     awk '
-        /DOMAIN-SUFFIX,pkg-containers.githubusercontent.com,DIRECT/ { homebrew = NR }
-        /DOMAIN-SUFFIX,githubusercontent.com,PROXY/ { githubusercontent = NR }
-        /DOMAIN-SUFFIX,github.com,PROXY/ { github = NR }
-        /DOMAIN-SUFFIX,openai.com,PROXY/ { openai = NR }
-        /GEOSITE,cn,DIRECT/ { domestic = NR }
-        /DOMAIN-SUFFIX,edu.mo,DIRECT/ { macao_education = NR }
-        /DOMAIN-SUFFIX,edu.hk,DIRECT/ { hong_kong_education = NR }
-        /DOMAIN-SUFFIX,.*,DIRECT/ { last_direct = NR }
-        /GEOIP,CN,DIRECT,no-resolve/ { china_ip = NR }
-        /MATCH,PROXY/ { fallback = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,pkg-containers\.githubusercontent\.com,DIRECT[ \t]*$/ { homebrew = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,githubusercontent\.com,PROXY[ \t]*$/ { githubusercontent = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,github\.com,PROXY[ \t]*$/ { github = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,openai\.com,PROXY[ \t]*$/ { openai = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,gemini\.google\.com,PROXY[ \t]*$/ { gemini = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,google\.com,PROXY[ \t]*$/ { google = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,googleapis\.com,PROXY[ \t]*$/ { googleapis = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,clients6\.google\.com,PROXY[ \t]*$/ { clients6 = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,gstatic\.com,PROXY[ \t]*$/ { gstatic = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,googleusercontent\.com,PROXY[ \t]*$/ { googleusercontent = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,deepmind\.com,PROXY[ \t]*$/ { deepmind_com = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,deepmind\.google,PROXY[ \t]*$/ { deepmind_google = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,ai\.google\.dev,PROXY[ \t]*$/ { ai_google_dev = NR }
+        /^[ \t]*-[ \t]+GEOSITE,cn,DIRECT[ \t]*$/ { domestic = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,edu\.mo,DIRECT[ \t]*$/ { macao_education = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,edu\.hk,DIRECT[ \t]*$/ { hong_kong_education = NR }
+        /^[ \t]*-[ \t]+DOMAIN-SUFFIX,.*,DIRECT[ \t]*$/ { last_direct = NR }
+        /^[ \t]*-[ \t]+GEOIP,CN,DIRECT,no-resolve[ \t]*$/ { china_ip = NR }
+        /^[ \t]*-[ \t]+MATCH,PROXY[ \t]*$/ { fallback = NR }
         END { exit !(homebrew && githubusercontent && homebrew < githubusercontent &&
-            github && openai && github < domestic && openai < domestic &&
+            github && openai &&
+            gemini && google && googleapis && clients6 && gstatic &&
+            googleusercontent && deepmind_com && deepmind_google && ai_google_dev &&
+            github < domestic && openai < domestic &&
+            openai < gemini && openai < google && openai < googleapis &&
+            openai < clients6 && openai < gstatic && openai < googleusercontent &&
+            openai < deepmind_com && openai < deepmind_google && openai < ai_google_dev &&
+            gemini < domestic && google < domestic && googleapis < domestic &&
+            clients6 < domestic && gstatic < domestic && googleusercontent < domestic &&
+            deepmind_com < domestic && deepmind_google < domestic && ai_google_dev < domestic &&
             macao_education && hong_kong_education && macao_education < fallback && hong_kong_education < fallback &&
             last_direct < domestic && domestic < china_ip && china_ip < fallback) }
     ' "${profile}"

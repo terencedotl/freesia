@@ -28,14 +28,11 @@ assert config["routing"]["domainStrategy"] == "AsIs"
 assert config["routing"]["rules"] == [{
     "type": "field",
     "domain": [
-        "full:gemini.google.com",
-        "full:geminiweb-pa.clients6.google.com",
-        "full:daily-cloudcode-pa.googleapis.com",
-        "full:cloudcode-pa.googleapis.com",
-        "full:aicode.googleapis.com",
-        "full:accounts.google.com",
-        "full:oauth2.googleapis.com",
-        "full:www.googleapis.com",
+        "domain:googleapis.com",
+        "domain:google.com",
+        "domain:clients6.google.com",
+        "domain:gstatic.com",
+        "domain:googleusercontent.com",
     ],
     "outboundTag": "google-ipv4",
 }]

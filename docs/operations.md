@@ -51,7 +51,7 @@ To install the optional dashboard on a supported Debian-family VPS, follow the [
 
 All URLs reuse `SUB_TOKEN`. Keep them private. Every subscription contains both IPv4 and IPv6 nodes when IPv6 publishing is enabled. The address family of the subscription URL selects how the client fetches the file.
 
-The IPv4 and IPv6 nodes select how the client connects to the VPS. Xray preserves explicit destination IP addresses and uses IPv4 DNS results for the configured Gemini and Antigravity hostnames. Other domain destinations use the default outbound.
+The IPv4 and IPv6 nodes select how the client connects to the VPS. Xray preserves explicit destination IP addresses and uses IPv4 DNS results for Google domains (`googleapis.com`, `google.com`, `clients6.google.com`, `gstatic.com`, and `googleusercontent.com`). Other domain destinations use the default outbound.
 
 The subscription service accepts a single `.yaml` filename below `/<private-token>/` for the full subscription. The older `/<private-token>.yaml` URL and the exact provider URL also work. The homepage, `/index.html`, token directories, unknown tokens, and other files return HTTP 404. Custom tokens may contain only letters, digits, dots, underscores, or hyphens.
 
@@ -81,7 +81,7 @@ Other clients receive Clash YAML, on both computers and phones. They must suppor
 
 The VPS installer also writes generated examples to `client/local-config/`. That directory is ignored by Git and is never the source of personal routing rules.
 
-Server-managed rules explicitly route Dianping, Meituan, Amap, and their supporting domains through `DIRECT`. Other domestic services use `GEOSITE,cn,DIRECT` and `GEOIP,CN,DIRECT,no-resolve` before the final proxy fallback. Explicit GitHub and OpenAI proxy rules take precedence over these domestic fallbacks; personal prepended rules still take precedence over server defaults.
+Server-managed rules explicitly route Dianping, Meituan, Amap, and their supporting domains through `DIRECT`. Other domestic services use `GEOSITE,cn,DIRECT` and `GEOIP,CN,DIRECT,no-resolve` before the final proxy fallback. Explicit GitHub, OpenAI, and Gemini/Google proxy rules take precedence over these domestic fallbacks; personal prepended rules still take precedence over server defaults.
 
 Homebrew's application, formula API, GitHub container registry, and container download host use `DIRECT`. The registry and download host are shared with other applications. Homebrew downloads from other hosts follow their usual rules.
 

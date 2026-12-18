@@ -97,6 +97,15 @@ required_patterns=(
     'GEOSITE,cn,DIRECT'
     'GEOIP,CN,DIRECT,no-resolve'
     'DOMAIN-SUFFIX,openai.com,PROXY'
+    'DOMAIN-SUFFIX,gemini.google.com,PROXY'
+    'DOMAIN-SUFFIX,google.com,PROXY'
+    'DOMAIN-SUFFIX,googleapis.com,PROXY'
+    'DOMAIN-SUFFIX,clients6.google.com,PROXY'
+    'DOMAIN-SUFFIX,gstatic.com,PROXY'
+    'DOMAIN-SUFFIX,googleusercontent.com,PROXY'
+    'DOMAIN-SUFFIX,deepmind.com,PROXY'
+    'DOMAIN-SUFFIX,deepmind.google,PROXY'
+    'DOMAIN-SUFFIX,ai.google.dev,PROXY'
     'DOMAIN-SUFFIX,microsoft.com,DIRECT'
     'MATCH,PROXY'
 )
@@ -113,6 +122,33 @@ for pattern in "${required_patterns[@]}"; do
         exit 1
     fi
 done
+
+if ! awk '
+    /^[ \t]*-[ \t]+DOMAIN-SUFFIX,gemini\.google\.com,PROXY[ \t]*$/ { gemini = NR }
+    /^[ \t]*-[ \t]+DOMAIN-SUFFIX,google\.com,PROXY[ \t]*$/ { google = NR }
+    /^[ \t]*-[ \t]+DOMAIN-SUFFIX,googleapis\.com,PROXY[ \t]*$/ { googleapis = NR }
+    /^[ \t]*-[ \t]+DOMAIN-SUFFIX,clients6\.google\.com,PROXY[ \t]*$/ { clients6 = NR }
+    /^[ \t]*-[ \t]+DOMAIN-SUFFIX,gstatic\.com,PROXY[ \t]*$/ { gstatic = NR }
+    /^[ \t]*-[ \t]+DOMAIN-SUFFIX,googleusercontent\.com,PROXY[ \t]*$/ { googleusercontent = NR }
+    /^[ \t]*-[ \t]+DOMAIN-SUFFIX,deepmind\.com,PROXY[ \t]*$/ { deepmind_com = NR }
+    /^[ \t]*-[ \t]+DOMAIN-SUFFIX,deepmind\.google,PROXY[ \t]*$/ { deepmind_google = NR }
+    /^[ \t]*-[ \t]+DOMAIN-SUFFIX,ai\.google\.dev,PROXY[ \t]*$/ { ai_google_dev = NR }
+    /^[ \t]*-[ \t]+GEOSITE,cn,DIRECT[ \t]*$/ { domestic = NR }
+    /^[ \t]*-[ \t]+GEOIP,CN,DIRECT,no-resolve[ \t]*$/ { china_ip = NR }
+    /^[ \t]*-[ \t]+MATCH,PROXY[ \t]*$/ { fallback = NR }
+    END {
+        exit !(gemini && google && googleapis && clients6 && gstatic &&
+            googleusercontent && deepmind_com && deepmind_google && ai_google_dev &&
+            domestic && china_ip && fallback &&
+            gemini < domestic && google < domestic && googleapis < domestic &&
+            clients6 < domestic && gstatic < domestic && googleusercontent < domestic &&
+            deepmind_com < domestic && deepmind_google < domestic && ai_google_dev < domestic &&
+            domestic < china_ip && china_ip < fallback)
+    }
+' "${PROFILE_PATH}"; then
+    echo "Gemini/Google proxy rules must appear before GEOSITE,cn,DIRECT in ${PROFILE_PATH}" >&2
+    exit 1
+fi
 
 python3 - "${PROFILE_PATH}" <<'PY'
 import sys

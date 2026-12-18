@@ -473,6 +473,18 @@ CLASH_OPENAI_PROXY_SUFFIXES=(
     "oaiusercontent.com"
 )
 
+CLASH_GEMINI_PROXY_SUFFIXES=(
+    "gemini.google.com"
+    "google.com"
+    "googleapis.com"
+    "clients6.google.com"
+    "gstatic.com"
+    "googleusercontent.com"
+    "deepmind.com"
+    "deepmind.google"
+    "ai.google.dev"
+)
+
 normalize_domain_list() {
     local raw="${1:-}"
 
@@ -541,6 +553,10 @@ emit_clash_rule_lines() {
     printf '%sGEOSITE,openai,PROXY\n' "${prefix}"
 
     for domain in "${CLASH_OPENAI_PROXY_SUFFIXES[@]}"; do
+        printf '%sDOMAIN-SUFFIX,%s,PROXY\n' "${prefix}" "${domain}"
+    done
+
+    for domain in "${CLASH_GEMINI_PROXY_SUFFIXES[@]}"; do
         printf '%sDOMAIN-SUFFIX,%s,PROXY\n' "${prefix}" "${domain}"
     done
 
