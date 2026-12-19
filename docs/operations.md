@@ -26,7 +26,7 @@ Notes:
 - `server/config/setup.conf` is private, machine-specific, and ignored by Git.
 - Generated runtime values are written back to `server/config/setup.conf` after a successful install.
 - `PUBLIC_IPV6=AUTO_DETECT` publishes an additional IPv6 REALITY node and IPv6 subscription URLs when the VPS has a globally routable IPv6 address. Set it to an explicit address when automatic detection is unavailable.
-- REALITY listeners explicitly accept the client version advertised by Mihomo (`1.8.2`). Generated nodes enable `reality-opts.support-x25519mlkem768`; use a Mihomo build that supports this option. These settings have been verified with Xray 26.10.31 and Mihomo 1.19.32.
+- REALITY listeners explicitly accept the client version advertised by Mihomo (`1.8.2`). Generated nodes enable `reality-opts.support-x25519mlkem768`; use a Mihomo build that supports this option. These settings have been verified with Xray 26.11.9 and Mihomo 1.19.33.
 - The REALITY TCP listener enables TCP keepalive after 90 seconds of inactivity, with a 30-second probe interval, to help release connections whose peers are no longer reachable.
 - Keep UUIDs, REALITY keys, short IDs, tokens, private IPs, and subscription URLs out of commits and public messages.
 
@@ -70,7 +70,7 @@ On your personal computer:
 The generated subscription profile includes:
 
 - `proxies`
-- `proxy-groups`
+- `proxy-groups` (`PROXY` stays a manual selector with `Auto` first, and `Auto` is a `url-test` group with `interval: 180`, `timeout: 3000`, `tolerance: 100`, `expected-status: 204` so degraded nodes are bypassed automatically while preserving manual control)
 - `rules`
 
 On an iPhone or iPad using Shadowrocket, open **Home -> `+`**, choose **Type: Subscribe**, and paste the full `.yaml` subscription URL directly into Shadowrocket. Enter the display name in **Remarks**: Shadowrocket can show the host name when this field is blank, even if the server sends a subscription title. When Shadowrocket fetches that `.yaml` URL with its default `User-Agent`, the server returns a native Base64 node list sharing the server addresses, credentials, and VLESS transport settings with the Clash profiles, using Shadowrocket's **Chrome140** fingerprint for `X25519MLKEM768` (use a Shadowrocket version that lists Chrome140 under the node's TLS fingerprint settings). When Hysteria 2 is enabled, UDP nodes use a single primary port in the URI authority with the `mport` query parameter for port hopping.

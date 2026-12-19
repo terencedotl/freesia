@@ -48,11 +48,17 @@ proxy-groups:
 - name: PROXY
   type: select
   proxies:
+  - Auto
   - 'TCP IPv4'
 - name: Auto
-  type: select
+  type: url-test
+  url: https://www.gstatic.com/generate_204
+  interval: 180
+  timeout: 3000
+  tolerance: 100
+  lazy: true
+  expected-status: 204
   proxies:
-  - PROXY
   - 'TCP IPv4'
 rules:
 - IP-CIDR,<server-public-ip>/32,DIRECT,no-resolve

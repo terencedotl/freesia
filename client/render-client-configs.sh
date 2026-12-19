@@ -154,11 +154,17 @@ proxy-groups:
 - name: PROXY
   type: select
   proxies:
+  - Auto
 ${proxy_group_entries}
 - name: Auto
-  type: select
+  type: url-test
+  url: https://www.gstatic.com/generate_204
+  interval: 180
+  timeout: 3000
+  tolerance: 100
+  lazy: true
+  expected-status: 204
   proxies:
-  - PROXY
 ${proxy_group_entries}
 rules:
 $(emit_clash_rule_lines "- " "${public_ip}" yes "${public_ipv6}")
@@ -200,11 +206,17 @@ proxy-groups:
 - name: PROXY
   type: select
   proxies:
+  - Auto
 ${proxy_group_entries}
 - name: Auto
-  type: select
+  type: url-test
+  url: https://www.gstatic.com/generate_204
+  interval: 180
+  timeout: 3000
+  tolerance: 100
+  lazy: true
+  expected-status: 204
   proxies:
-  - PROXY
 ${proxy_group_entries}
 rules:
 $(emit_clash_rule_lines "- " "${public_ip}" yes "${public_ipv6}")
