@@ -21,23 +21,7 @@ mkdir -m 0700 "${stage}"
 port="${HYSTERIA2_PORTS%%-*}"
 password="${HYSTERIA2_PASSWORD:-$(openssl rand -hex 32)}"
 
-cat > "${stage}/freesia-udp.json" <<EOF
-{
-  "listen": ":${port}",
-  "tls": {
-    "cert": "/run/credentials/freesia-udp.service/cert",
-    "key": "/run/credentials/freesia-udp.service/key",
-    "sniGuard": "strict"
-  },
-  "auth": {"type": "password", "password": "${password}"},
-  "acl": {"inline": [
-    "reject(0.0.0.0/8)", "reject(10.0.0.0/8)", "reject(100.64.0.0/10)",
-    "reject(127.0.0.0/8)", "reject(169.254.0.0/16)", "reject(172.16.0.0/12)",
-    "reject(192.168.0.0/16)", "reject(224.0.0.0/4)", "reject(::1)",
-    "reject(fc00::/7)", "reject(fe80::/10)", "reject(ff00::/8)"
-  ]}
-}
-EOF
+render_freesia_udp_config "${port}" "${password}" > "${stage}/freesia-udp.json"
 
 cat > "${stage}/freesia-udp.nft" <<EOF
 table inet freesia_udp {

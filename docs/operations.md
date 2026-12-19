@@ -51,7 +51,7 @@ To install the optional dashboard on a supported Debian-family VPS, follow the [
 
 All URLs reuse `SUB_TOKEN`. Keep them private. Every subscription contains both IPv4 and IPv6 nodes when IPv6 publishing is enabled. The address family of the subscription URL selects how the client fetches the file.
 
-The IPv4 and IPv6 nodes select how the client connects to the VPS. Xray preserves explicit destination IP addresses and uses IPv4 DNS results for Google domains (`googleapis.com`, `google.com`, `clients6.google.com`, `gstatic.com`, and `googleusercontent.com`). Other domain destinations use the default outbound.
+The IPv4 and IPv6 nodes select how the client connects to the VPS. Both Xray and Freesia UDP (Hysteria 2) reuse the shared Google IPv4 domain list (`server/scripts/google-ipv4-domains.sh`: `googleapis.com`, `google.com`, `clients6.google.com`, `gstatic.com`, and `googleusercontent.com`) through an IPv4-only `google-ipv4` outbound. Freesia UDP evaluates all private, reserved, multicast, and link-local `reject(...)` rules ahead of the `google-ipv4` suffix rules, keeps `direct` (`mode: "auto"`) as the default outbound for non-Google traffic, and preserves explicit public IP literals.
 
 The subscription service accepts a single `.yaml` filename below `/<private-token>/` for the full subscription. The older `/<private-token>.yaml` URL and the exact provider URL also work. The homepage, `/index.html`, token directories, unknown tokens, and other files return HTTP 404. Custom tokens may contain only letters, digits, dots, underscores, or hyphens.
 
@@ -146,6 +146,11 @@ Run the local rule and rendering tests from the personal computer:
 ```
 
 ```bash
+bash server/tests/xray-config.tests.sh
+bash server/tests/freesia-udp-config.tests.sh
+```
+
+```bash
 bash client/tests/render-configs.tests.sh
 ```
 
@@ -163,6 +168,51 @@ This checks both subscription formats and their display name, confirms the provi
 ## Updating
 
 For changes to Xray routing or the published Clash subscription rules on an existing VPS, use the matching scope in the [guarded deployment procedure](vps-rollback.md).
+
+### Updating Freesia UDP (Hysteria 2) Google IPv4 routing
+
+The `Auto` (`url-test`) proxy group includes `UDP IPv4` and `UDP IPv6`, so deploying this `/etc/freesia-udp.json` routing update on the VPS is required before using `Auto`, `UDP IPv4`, or `UDP IPv6` safely with Google AI clients such as `agy`. Updating `/etc/freesia-udp.json` does not modify `xray.service`, leaving `TCP IPv4` and `TCP IPv6` available as fallbacks throughout the rollout.
+
+1. Run a read-only pre-check on the VPS from the repository checkout. This merges only `outbounds` and `acl` into a temporary `.json` file and validates it with the installed Hysteria `2.14.1` binary (`acl test`):
+
+   ```bash
+   sudo bash server/udp/update-routing-ubuntu.sh --check
+   ```
+
+2. Arm `clash-proxy-rollback` for `/etc/freesia-udp.json` and `freesia-udp.service`:
+
+   ```bash
+   sudo /usr/local/sbin/clash-proxy-rollback arm \
+     --file /etc/freesia-udp.json \
+     --service freesia-udp.service \
+     --seconds 300
+   ```
+
+3. Apply the routing update with the returned `DEPLOYMENT_ID`:
+
+   ```bash
+   sudo /usr/local/sbin/clash-proxy-rollback apply DEPLOYMENT_ID \
+     /bin/bash "$PWD/server/udp/update-routing-ubuntu.sh"
+   ```
+
+4. Verify on the personal computer:
+   - Confirm `TCP IPv6` remains unaffected.
+   - Switch Clash/Mihomo to `UDP IPv4`, then repeat with `UDP IPv6`:
+     - Request `https://api64.ipify.org/` and verify it returns the VPS public egress IP (allowing IPv6 when available for non-Google traffic).
+     - Request `https://daily-cloudcode-pa.googleapis.com/` and verify it exits over IPv4 and returns HTTP `401` rather than `400 User location is not supported`.
+     - Verify `agy` end-to-end on both `UDP IPv4` and `UDP IPv6` before selecting `Auto`.
+
+5. Confirm only after both UDP nodes pass. If using `client/rollback.py confirm DEPLOYMENT_ID`, point its `--config` `node` at a tested UDP node (for example `UDP IPv4`) so confirmation probes test `freesia-udp.service` directly; otherwise confirm on the VPS after completing the manual UDP checks:
+
+   ```bash
+   sudo /usr/local/sbin/clash-proxy-rollback renew DEPLOYMENT_ID
+   sudo /usr/local/sbin/clash-proxy-rollback confirm DEPLOYMENT_ID
+   ```
+
+Rollback options:
+
+- **Automatic:** Do not renew or confirm. After the 300-second window expires, `clash-proxy-rollback.timer` restores `/etc/freesia-udp.json` and restarts `freesia-udp.service`; `sudo /usr/local/sbin/clash-proxy-rollback status DEPLOYMENT_ID` reports `rolled-back`.
+- **Manual:** Restore the saved `/etc/freesia-udp.json` with mode `0600` and owner `root:root`, then run `sudo systemctl restart freesia-udp.service && sudo systemctl is-active --quiet freesia-udp.service`.
 
 Use the matching VPS installer for initial setup or changes that need coordinated configuration of the proxy, Caddy, and the firewall. For an existing VPS, prepare recovery for the affected resources before running the full installer.
 

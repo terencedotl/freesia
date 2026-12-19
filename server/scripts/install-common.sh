@@ -19,6 +19,8 @@ require_root() {
 
 # shellcheck source=server/scripts/clash-rules.sh
 source "${REPO_ROOT}/server/scripts/clash-rules.sh"
+# shellcheck source=server/scripts/google-ipv4-domains.sh
+source "${REPO_ROOT}/server/scripts/google-ipv4-domains.sh"
 
 detect_os() {
     [[ -f /etc/os-release ]] || error "Cannot detect OS: /etc/os-release is missing."
@@ -361,14 +363,74 @@ render_xray_config() {
       {
         "type": "field",
         "domain": [
-          "domain:googleapis.com",
-          "domain:google.com",
-          "domain:clients6.google.com",
-          "domain:gstatic.com",
-          "domain:googleusercontent.com"
+$(emit_json_string_array_lines "          " "domain:" "" "${GOOGLE_IPV4_DOMAINS[@]}")
         ],
         "outboundTag": "google-ipv4"
       }
+    ]
+  }
+}
+EOF
+}
+
+FREESIA_UDP_REJECT_ACL_RULES=(
+    "reject(0.0.0.0/8)"
+    "reject(10.0.0.0/8)"
+    "reject(100.64.0.0/10)"
+    "reject(127.0.0.0/8)"
+    "reject(169.254.0.0/16)"
+    "reject(172.16.0.0/12)"
+    "reject(192.168.0.0/16)"
+    "reject(224.0.0.0/4)"
+    "reject(::1)"
+    "reject(fc00::/7)"
+    "reject(fe80::/10)"
+    "reject(ff00::/8)"
+)
+
+render_freesia_udp_config() {
+    local port="$1"
+    local password="$2"
+    local acl_rules=()
+    local domain=""
+
+    acl_rules=("${FREESIA_UDP_REJECT_ACL_RULES[@]}")
+    for domain in "${GOOGLE_IPV4_DOMAINS[@]}"; do
+        acl_rules+=("google-ipv4(suffix:${domain})")
+    done
+    acl_rules+=("direct(all)")
+
+    cat <<EOF
+{
+  "listen": ":${port}",
+  "tls": {
+    "cert": "/run/credentials/freesia-udp.service/cert",
+    "key": "/run/credentials/freesia-udp.service/key",
+    "sniGuard": "strict"
+  },
+  "auth": {
+    "type": "password",
+    "password": "${password}"
+  },
+  "outbounds": [
+    {
+      "name": "direct",
+      "type": "direct",
+      "direct": {
+        "mode": "auto"
+      }
+    },
+    {
+      "name": "google-ipv4",
+      "type": "direct",
+      "direct": {
+        "mode": "4"
+      }
+    }
+  ],
+  "acl": {
+    "inline": [
+$(emit_json_string_array_lines "      " "" "" "${acl_rules[@]}")
     ]
   }
 }
