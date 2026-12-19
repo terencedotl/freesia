@@ -136,7 +136,7 @@ main() {
 
     tmp_dir="$(mktemp -d "${tmp_parent}/freesia-udp-routing.XXXXXX")"
     chmod 0700 "${tmp_dir}"
-    trap 'rm -rf "${tmp_dir}"' EXIT
+    trap '[[ -z "${tmp_dir:-}" ]] || rm -rf "${tmp_dir}"' EXIT
     candidate="${tmp_dir}/config.json"
 
     merge_freesia_udp_routing_config "${config_path}" "${candidate}"
@@ -145,11 +145,15 @@ main() {
     validate_freesia_udp_acl_with_binary "${binary_path}" "${candidate}"
 
     if [[ "${check_only}" == "yes" ]]; then
+        rm -rf "${tmp_dir}"
+        trap - EXIT
         info "Validated merged Freesia UDP routing configuration."
         exit 0
     fi
 
     atomic_replace_file "${candidate}" "${config_path}"
+    rm -rf "${tmp_dir}"
+    trap - EXIT
     systemctl restart freesia-udp.service
     systemctl is-active --quiet freesia-udp.service
     info "Updated Freesia UDP routing configuration and restarted freesia-udp.service."
